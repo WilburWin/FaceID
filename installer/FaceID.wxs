@@ -15,7 +15,9 @@
     </Condition>
 
     <Icon Id="FaceID.ico" SourceFile="$(var.Source)\agent\faceid.ico" />
-    <!-- MSI 的公告快捷方式要求图标条目和目标程序使用相同的扩展名。 -->
+    <!-- 由 Windows Installer 生成普通快捷方式，避免启动时自动修复。 -->
+    <Property Id="DISABLEADVTSHORTCUTS" Value="1" />
+    <!-- Shortcut 表仍按组件写入，图标名需要与目标程序扩展名一致。 -->
     <Icon Id="FaceIDShortcut.exe" SourceFile="$(var.Source)\agent\faceid.ico" />
     <Property Id="ARPPRODUCTICON" Value="FaceID.ico" />
     <WixVariable Id="WixUILicenseRtf" Value="$(var.Source)\installer\Welcome.rtf" />
