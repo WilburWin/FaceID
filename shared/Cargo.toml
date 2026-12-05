@@ -1,0 +1,16 @@
+[package]
+name = "faceid-shared"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+windows = { workspace = true, features = [
+    "Win32_Storage_FileSystem",
+    "Win32_Security_Cryptography",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_WindowsProgramming",
+] }
+zeroize.workspace = true

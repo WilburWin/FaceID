@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="FaceID" Language="2052" Codepage="936" Version="0.4.0"
+           Manufacturer="FaceID" UpgradeCode="7178C672-89D9-4ABC-A0DC-9F679D61985D">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
+    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="电脑上已经安装了更新版本的 FaceID。" />
+    <MediaTemplate EmbedCab="yes" />
+    <!-- Windows Installer can report a compatibility build in WindowsBuild. -->
+    <Property Id="FACEID_WINDOWS_BUILD" Secure="yes">
+      <RegistrySearch Id="FindWindowsBuild" Root="HKLM" Key="SOFTWARE\Microsoft\Windows NT\CurrentVersion"
+                      Name="CurrentBuildNumber" Type="raw" Win64="yes" />
+    </Property>
+    <Condition Message="FaceID 需要 64 位 Windows 10 或更高版本。">
+      Installed OR (VersionNT64 AND FACEID_WINDOWS_BUILD &gt;= 10240)
+    </Condition>
+
+    <Icon Id="FaceID.ico" SourceFile="$(var.Source)\agent\faceid.ico" />
+    <!-- MSI 的公告快捷方式要求图标条目和目标程序使用相同的扩展名。 -->
+    <Icon Id="FaceIDShortcut.exe" SourceFile="$(var.Source)\agent\faceid.ico" />
+    <Property Id="ARPPRODUCTICON" Value="FaceID.ico" />
+    <WixVariable Id="WixUILicenseRtf" Value="$(var.Source)\installer\Welcome.rtf" />
+    <Property Id="INSTALLFOLDER" Secure="yes" />
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLFOLDER" />
+    <Property Id="FACEID_PREVIOUS_PATH" Secure="yes">
+      <RegistrySearch Id="FindFaceIDPath" Root="HKLM" Key="SOFTWARE\FaceID"
+                      Name="InstallPath" Type="raw" Win64="yes" />
+    </Property>
+    <UIRef Id="WixUI_InstallDir" />
+    <SetProperty Id="INSTALLFOLDER" Value="[FACEID_PREVIOUS_PATH]" Before="CostFinalize" Sequence="both">
+      NOT INSTALLFOLDER AND FACEID_PREVIOUS_PATH
+    </SetProperty>
+    <SetProperty Id="ARPINSTALLLOCATION" Value="[INSTALLFOLDER]" After="CostFinalize" Sequence="execute" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="FaceIDSystemFolder" Name="FaceID">
+          <!-- 登录组件由 Windows 加载，固定放在 Program Files 下。 -->
+          <Component Id="LoginIntegration" Guid="34A74486-5EC8-4D33-9A45-245085658CCC" Win64="yes">
+            <File Id="FaceIDProvider" Source="$(var.App)\faceid_provider.dll" KeyPath="yes" />
+            <!-- 独立注册 FaceID 的 COM 类与登录提供程序，由 Windows Installer 撤销。 -->
+            <RegistryKey Root="HKLM" Key="SOFTWARE\Classes\CLSID\{660E9C58-46F1-45D2-9CD6-10C50AC0DC7A}" ForceDeleteOnUninstall="yes">
+              <RegistryKey Key="InprocServer32">
+                <RegistryValue Type="string" Value="[#FaceIDProvider]" />
+                <RegistryValue Name="ThreadingModel" Type="string" Value="Apartment" />
+              </RegistryKey>
+            </RegistryKey>
+            <RegistryValue Root="HKLM" Type="string" Value="FaceID"
+                           Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Authentication\Credential Providers\{660E9C58-46F1-45D2-9CD6-10C50AC0DC7A}" />
+            <RegistryKey Root="HKLM" Key="SOFTWARE\FaceID" ForceDeleteOnUninstall="yes">
+              <RegistryValue Name="InstallPath" Type="string" Value="[INSTALLFOLDER]" />
+              <RegistryValue Name="SystemPath" Type="string" Value="[ServiceFolder]" />
+              <RegistryValue Name="ProductCode" Type="string" Value="[ProductCode]" />
+            </RegistryKey>
+          </Component>
+          <Component Id="Enrollment" Guid="66706C96-615A-4363-B18B-EC5B4C6F9BE8" Win64="yes">
+            <RegistryKey Root="HKLM" Key="SOFTWARE\FaceID\Enrollment" ForceCreateOnInstall="yes" ForceDeleteOnUninstall="yes">
+              <RegistryValue Name="Schema" Type="integer" Value="1" KeyPath="yes" />
+            </RegistryKey>
+          </Component>
+          <!-- 服务在登录前运行，只从固定的系统安装目录加载程序、运行库和模型。 -->
+          <Directory Id="ServiceFolder" Name="System">
+            <Component Id="BackgroundService" Guid="DB4F6F5F-764E-45AD-8B37-7369CF641A2C" Win64="yes">
+              <File Id="FaceIDServiceExe" Name="faceid_service.exe" Source="$(var.App)\faceid.exe" KeyPath="yes" />
+              <ServiceInstall Id="InstallFaceIDService" Name="FaceIDService" DisplayName="FaceID"
+                              Type="ownProcess" Start="auto" ErrorControl="normal" Account="LocalSystem"
+                              Arguments="--service" Vital="yes" />
+              <ServiceControl Id="ControlFaceIDService" Name="FaceIDService"
+                              Start="install" Stop="both" Remove="uninstall" Wait="yes" />
+            </Component>
+            <Component Id="ServiceAssets" Guid="21A57ADB-2545-44CE-82F7-4E1627A74F27" Win64="yes">
+              <File Source="$(var.App)\onnxruntime.dll" KeyPath="yes" />
+              <File Source="$(var.App)\onnxruntime_providers_shared.dll" />
+              <File Source="$(var.App)\yunet.onnx" />
+              <File Source="$(var.App)\sface.onnx" />
+            </Component>
+          </Directory>
+          <!-- 桌面程序默认与登录组件同目录，用户可以在安装向导中更改。 -->
+          <Directory Id="INSTALLFOLDER" Name=".">
+            <Component Id="FaceIDDesktop" Guid="35DAAEA9-7DF1-4CBA-84E9-F8F556E59655" Win64="yes">
+              <File Id="FaceIDExe" Source="$(var.App)\faceid.exe" KeyPath="yes">
+                <Shortcut Id="StartFaceID" Directory="ProgramMenuFolder" Name="FaceID"
+                          WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="FaceIDShortcut.exe" />
+                <Shortcut Id="DesktopFaceID" Directory="DesktopFolder" Name="FaceID"
+                          WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="FaceIDShortcut.exe" />
+                <Shortcut Id="UninstallFaceID" Directory="ProgramMenuFolder" Name="卸载 FaceID"
+                          Arguments="--uninstall" WorkingDirectory="INSTALLFOLDER" Advertise="yes" Icon="FaceIDShortcut.exe" />
+              </File>
+            </Component>
+            <Directory Id="LicensesFolder" Name="licenses">
+              <Component Id="Licenses" Guid="BFAAD6FE-098F-4BA3-935F-72F8DBCC5655" Win64="yes">
+                <File Source="$(var.App)\licenses\onnxruntime.txt" KeyPath="yes" />
+                <File Source="$(var.App)\licenses\ThirdPartyNotices.txt" />
+                <File Source="$(var.App)\licenses\face_detection_yunet.txt" />
+                <File Source="$(var.App)\licenses\face_recognition_sface.txt" />
+              </Component>
+            </Directory>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder" />
+      <Directory Id="DesktopFolder" />
+    </Directory>
+    <Feature Id="FaceID" Title="FaceID" Level="1">
+      <ComponentRef Id="FaceIDDesktop" />
+      <ComponentRef Id="LoginIntegration" />
+      <ComponentRef Id="Licenses" />
+      <ComponentRef Id="Enrollment" />
+      <ComponentRef Id="BackgroundService" />
+      <ComponentRef Id="ServiceAssets" />
+    </Feature>
+  </Product>
+</Wix>

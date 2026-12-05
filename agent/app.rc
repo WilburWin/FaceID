@@ -1,0 +1,60 @@
+#include <windows.h>
+#include <commctrl.h>
+#pragma code_page(65001)
+
+1 24 "app.manifest"
+100 ICON "faceid.ico"
+
+1000 DIALOGEX 0, 0, 525, 294
+STYLE DS_SETFONT | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
+EXSTYLE WS_EX_APPWINDOW
+CAPTION "FaceID"
+FONT 9, "Microsoft YaHei UI", 400, 0, 0x86
+BEGIN
+    LTEXT           "人脸解锁", 2000, 16, 13, 205, 24
+    LTEXT           "摄像头画面", 2113, 16, 45, 300, 13
+    CONTROL         "", 2106, "Static", SS_OWNERDRAW, 16, 62, 302, 162
+    PUSHBUTTON      "打开预览", 2103, 16, 232, 66, 19
+    PUSHBUTTON      "抓拍", 2107, 88, 232, 61, 19
+    PUSHBUTTON      "导入照片…", 2108, 155, 232, 76, 19
+    PUSHBUTTON      "清除照片", 2112, 237, 232, 81, 19
+
+    LTEXT           "摄像头(&C)", -1, 337, 45, 171, 12
+    COMBOBOX        2101, 337, 60, 172, 94, CBS_DROPDOWNLIST | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP
+    LTEXT           "Windows 账户密码(&P)", -1, 337, 86, 171, 12
+    EDITTEXT        2102, 337, 100, 172, 17, ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "启用人脸解锁", 1, 337, 124, 172, 21
+    PUSHBUTTON      "停用", 2104, 337, 151, 81, 19
+    PUSHBUTTON      "锁屏试用", 2105, 427, 151, 82, 19
+
+    LTEXT           "识别阈值(&T)", -1, 337, 184, 118, 12
+    RTEXT           "0.50", 2110, 462, 184, 47, 12
+    CONTROL         "识别阈值", 2109, "msctls_trackbar32", TBS_NOTICKS | WS_TABSTOP, 334, 197, 178, 18
+    LTEXT           "阈值越高，识别越严格。", -1, 337, 217, 172, 12
+    AUTOCHECKBOX    "重启后刷脸登录", 2111, 337, 236, 172, 13, WS_TABSTOP
+
+    LTEXT           "正在准备", 2001, 16, 260, 493, 12
+    LTEXT           "", 2002, 16, 274, 493, 17
+END
+
+1 VERSIONINFO
+FILEVERSION 0,4,0,0
+PRODUCTVERSION 0,4,0,0
+FILETYPE 1
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904B0"
+        BEGIN
+            VALUE "FileDescription", "FaceID"
+            VALUE "FileVersion", "0.4.0"
+            VALUE "ProductName", "FaceID"
+            VALUE "ProductVersion", "0.4.0"
+            VALUE "OriginalFilename", "FaceID.exe"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x0409, 1200
+    END
+END
