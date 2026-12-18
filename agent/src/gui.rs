@@ -220,14 +220,11 @@ impl App {
         if previous == Mode::Stopping {
             return;
         }
-        match result {
-            Err(error) => {
-                if previous == Mode::Saving {
-                    self.set_enrollment(window, self.enrollment);
-                }
-                status(window, "操作未完成", &error.to_string());
+        if let Err(error) = result {
+            if previous == Mode::Saving {
+                self.set_enrollment(window, self.enrollment);
             }
-            Ok(()) => {}
+            status(window, "操作未完成", &error.to_string());
         }
     }
 

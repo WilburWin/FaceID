@@ -19,6 +19,7 @@ use zeroize::{Zeroize, Zeroizing};
 
 const KEY: PCWSTR = w!(r"SOFTWARE\FaceID\Enrollment");
 const VALUE: PCWSTR = w!("ProfileV1");
+const CAMERA_STATS: PCWSTR = w!("CameraStatsV1");
 const PASSWORD_BYTES: usize = PASSWORD_CAPACITY * 2;
 pub const TEMPLATES: usize = 3;
 pub type Template = [f32; 128];
@@ -154,7 +155,7 @@ impl Profile {
     }
 
     pub fn load() -> Result<Option<Self>> {
-        let Some(record) = read_record()? else {
+        let Some(record) = read_record(VALUE)? else {
             return Ok(None);
         };
         let (sid, ciphertext) = split_text(&record)?;
@@ -167,8 +168,30 @@ impl Profile {
         }))
     }
 
+    // 性能缓存与身份记录分别写入，读写失败时仍可正常使用摄像头。
+    pub fn camera_stats() -> Option<Vec<u8>> {
+        read_record(CAMERA_STATS).ok().flatten()
+    }
+
+    pub fn save_camera_stats(data: &[u8]) {
+        if let Ok(key) = Key::open(KEY_SET_VALUE) {
+            unsafe {
+                let _ = RegSetValueExW(key.0, CAMERA_STATS, 0, REG_BINARY, Some(data));
+            }
+        }
+    }
+
+    pub fn clear_camera_stats() {
+        if let Ok(key) = Key::open(KEY_SET_VALUE) {
+            unsafe {
+                let _ = RegDeleteValueW(key.0, CAMERA_STATS);
+            }
+        }
+    }
+
     pub fn remove() -> Result<()> {
         let key = Key::open(KEY_SET_VALUE)?;
+        Self::clear_camera_stats();
         let result = unsafe { RegDeleteValueW(key.0, VALUE) };
         if result != ERROR_FILE_NOT_FOUND {
             result.ok()?;
@@ -178,7 +201,7 @@ impl Profile {
 }
 
 pub fn profile_owner() -> Result<Option<(String, bool)>> {
-    read_record()?
+    read_record(VALUE)?
         .map(|record| {
             let (sid, data) = split_text(&record)?;
             Ok((sid.to_owned(), data.first() == Some(&1)))
@@ -206,14 +229,14 @@ impl Drop for Key {
     }
 }
 
-fn read_record() -> Result<Option<Vec<u8>>> {
+fn read_record(name: PCWSTR) -> Result<Option<Vec<u8>>> {
     let mut record = vec![0u8; 8192];
     let mut size = record.len() as u32;
     let result = unsafe {
         RegGetValueW(
             HKEY_LOCAL_MACHINE,
             KEY,
-            VALUE,
+            name,
             RRF_RT_REG_BINARY,
             None,
             Some(record.as_mut_ptr().cast()),

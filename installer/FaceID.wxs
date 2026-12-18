@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="FaceID" Language="2052" Codepage="936" Version="0.4.0"
+  <Product Id="*" Name="FaceID" Language="2052" Codepage="936" Version="0.4.1"
            Manufacturer="FaceID" UpgradeCode="7178C672-89D9-4ABC-A0DC-9F679D61985D">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" Platform="x64" />
-    <MajorUpgrade Schedule="afterInstallInitialize" DowngradeErrorMessage="电脑上已经安装了更新版本的 FaceID。" />
+    <!-- 先安装并引用已有组件，避免旧版卸载删除仍在使用的录入项。 -->
+    <MajorUpgrade Schedule="afterInstallExecute" DowngradeErrorMessage="电脑上已经安装了更新版本的 FaceID。" />
     <MediaTemplate EmbedCab="yes" />
     <!-- Windows Installer can report a compatibility build in WindowsBuild. -->
     <Property Id="FACEID_WINDOWS_BUILD" Secure="yes">

@@ -1,6 +1,7 @@
 use crate::{
     camera::MediaFoundation,
     settings,
+    tuning::Tuning,
     vision::{similarity, Embedding, Vision},
 };
 use anyhow::{ensure, Context, Result};
@@ -123,16 +124,28 @@ pub fn recognize(
 ) -> Result<bool> {
     let mut matched = 0;
     let minimum = f32::from(enrollment.threshold) / 100.0;
-    scan(media, vision, &enrollment.camera, stop, |embedding| {
-        let matches = embedding.is_some_and(|face| {
-            enrollment
-                .templates
-                .iter()
-                .any(|sample| similarity(sample, &face) >= minimum)
-        });
-        matched = if matches { matched + 1 } else { 0 };
-        matched == TEMPLATES
-    })
+    let mut tuning = Tuning::load(&enrollment.camera);
+    let result = scan(
+        media,
+        vision,
+        &enrollment.camera,
+        stop,
+        Some(&mut tuning),
+        |embedding| {
+            let matches = embedding.is_some_and(|face| {
+                enrollment
+                    .templates
+                    .iter()
+                    .any(|sample| similarity(sample, &face) >= minimum)
+            });
+            matched = if matches { matched + 1 } else { 0 };
+            matched == TEMPLATES
+        },
+    );
+    if !stopping(stop) {
+        tuning.finish(&enrollment.camera, result.as_ref().ok().copied().flatten());
+    }
+    Ok(result?.is_some())
 }
 
 fn enroll(
@@ -144,7 +157,7 @@ fn enroll(
 ) -> Result<Vec<Embedding>> {
     status(out, "正在录入", "请正视摄像头，画面中只留一张脸。");
     let mut samples: Vec<Embedding> = Vec::with_capacity(TEMPLATES);
-    let enrolled = scan(media, vision, camera, stop, |embedding| {
+    let enrolled = scan(media, vision, camera, stop, None, |embedding| {
         let Some(embedding) = embedding else {
             samples.clear();
             return false;
@@ -160,7 +173,7 @@ fn enroll(
     })
     .context("录入失败。请检查摄像头是否被占用。")?;
     ensure!(
-        enrolled || stopping(stop),
+        enrolled.is_some() || stopping(stop),
         "录入超时。请在光线充足处正视摄像头后重试。"
     );
     Ok(samples)
@@ -179,17 +192,34 @@ fn scan(
     vision: &mut Vision,
     camera: &str,
     stop: &AtomicBool,
+    tuning: Option<&mut Tuning>,
     mut test: impl FnMut(Option<Embedding>) -> bool,
-) -> Result<bool> {
-    let deadline = Instant::now() + SCAN_TIME;
-    let mut camera = media.open_by_id(camera)?;
+) -> Result<Option<Duration>> {
+    let start = Instant::now();
+    let deadline = start + SCAN_TIME;
+    let mut camera = media.open_by_id(camera, tuning)?;
+    let mut startup = None;
+    let mut recent = [Duration::ZERO; TEMPLATES];
+    let mut previous = start;
     while !stopping(stop) && Instant::now() < deadline {
         let Some(frame) = camera.frame()? else {
             continue;
         };
-        if test(vision.embedding(&frame)?) {
-            return Ok(true);
+        // 只统计启动到首帧和最后连续命中的三帧，剔除等人靠近的时间。
+        if startup.is_none() {
+            previous = Instant::now();
+            startup = Some(previous - start);
+        }
+        let done = test(vision.embedding(&frame)?);
+        let now = Instant::now();
+        recent.rotate_left(1);
+        recent[TEMPLATES - 1] = now - previous;
+        previous = now;
+        if done {
+            return Ok(Some(
+                startup.unwrap_or_default() + recent.iter().sum::<Duration>(),
+            ));
         }
     }
-    Ok(false)
+    Ok(None)
 }

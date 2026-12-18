@@ -59,7 +59,7 @@ if (-not (Test-Path -LiteralPath (Join-Path $tools 'candle.exe'))) {
     Expand-Archive -LiteralPath $wixZip -DestinationPath $wix -Force
 }
 $object = Join-Path $cache 'FaceID.wixobj'
-$setup = Join-Path $dist 'FaceID-Setup-0.4.0-x64.msi'
+$setup = Join-Path $dist 'FaceID-Setup-0.4.1-x64.msi'
 & (Join-Path $tools 'candle.exe') -nologo -arch x64 "-dApp=$out" "-dSource=$root" -out $object (Join-Path $root 'installer\FaceID.wxs')
 if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
 & (Join-Path $tools 'light.exe') -nologo -ext WixUIExtension -cultures:zh-cn -out $setup $object

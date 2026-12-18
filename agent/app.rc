@@ -38,8 +38,8 @@ BEGIN
 END
 
 1 VERSIONINFO
-FILEVERSION 0,4,0,0
-PRODUCTVERSION 0,4,0,0
+FILEVERSION 0,4,1,0
+PRODUCTVERSION 0,4,1,0
 FILETYPE 1
 BEGIN
     BLOCK "StringFileInfo"
@@ -47,9 +47,9 @@ BEGIN
         BLOCK "040904B0"
         BEGIN
             VALUE "FileDescription", "FaceID"
-            VALUE "FileVersion", "0.4.0"
+            VALUE "FileVersion", "0.4.1"
             VALUE "ProductName", "FaceID"
-            VALUE "ProductVersion", "0.4.0"
+            VALUE "ProductVersion", "0.4.1"
             VALUE "OriginalFilename", "FaceID.exe"
         END
     END

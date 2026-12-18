@@ -4,6 +4,7 @@ mod camera;
 mod gui;
 mod service;
 mod settings;
+mod tuning;
 mod vision;
 mod worker;
 

@@ -1,3 +1,4 @@
+use crate::tuning::{fingerprint, Mode, Tuning};
 use anyhow::{ensure, Context, Result};
 use image::{Rgb, RgbImage};
 use std::{ptr, slice};
@@ -40,10 +41,10 @@ impl MediaFoundation {
     }
 
     pub fn open(&self, index: u32) -> Result<Camera<'_>> {
-        self.open_device(device_at(index)?)
+        self.open_device(device_at(index)?, None)
     }
 
-    pub fn open_by_id(&self, id: &str) -> Result<Camera<'_>> {
+    pub fn open_by_id(&self, id: &str, tuning: Option<&mut Tuning>) -> Result<Camera<'_>> {
         let device = devices()?
             .into_iter()
             .find(|device| {
@@ -54,10 +55,10 @@ impl MediaFoundation {
                 .is_ok_and(|link| link.eq_ignore_ascii_case(id))
             })
             .context("找不到已录入的摄像头。")?;
-        self.open_device(device)
+        self.open_device(device, tuning)
     }
 
-    fn open_device(&self, device: IMFActivate) -> Result<Camera<'_>> {
+    fn open_device(&self, device: IMFActivate, tuning: Option<&mut Tuning>) -> Result<Camera<'_>> {
         unsafe {
             let source = Source(
                 device
@@ -71,7 +72,7 @@ impl MediaFoundation {
             let format = MFCreateMediaType()?;
             format.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
             format.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32)?;
-            select_format(&reader, &format)?;
+            select_format(&reader, &format, tuning)?;
             let mut camera = Camera {
                 reader,
                 _source: source,
@@ -104,32 +105,100 @@ fn device_string(device: &IMFActivate, key: &GUID) -> Result<String> {
     }
 }
 
-unsafe fn select_format(reader: &IMFSourceReader, output: &IMFMediaType) -> Result<()> {
+struct Format {
+    mode: Mode,
+    size: u64,
+    pixels: u64,
+    fps: u64,
+    native: IMFMediaType,
+}
+
+impl Format {
+    unsafe fn read(native: IMFMediaType, index: u32) -> Option<Self> {
+        let size = native.GetUINT64(&MF_MT_FRAME_SIZE).ok()?;
+        let pixels = (size >> 32) * u64::from(size as u32);
+        if pixels == 0 || pixels > 1920 * 1080 {
+            return None;
+        }
+        let rate = native.GetUINT64(&MF_MT_FRAME_RATE).unwrap_or(0);
+        let fps = (rate >> 32) / u64::from((rate as u32).max(1));
+        let subtype = native.GetGUID(&MF_MT_SUBTYPE).unwrap_or_default();
+        let mode = Mode {
+            index,
+            signature: fingerprint((size, rate, subtype.to_u128())),
+        };
+        Some(Self {
+            mode,
+            size,
+            pixels,
+            fps,
+            native,
+        })
+    }
+
+    unsafe fn apply(&self, reader: &IMFSourceReader, output: &IMFMediaType) -> bool {
+        output.SetUINT64(&MF_MT_FRAME_SIZE, self.size).is_ok()
+            && reader
+                .SetCurrentMediaType(VIDEO, None, &self.native)
+                .is_ok()
+            && reader.SetCurrentMediaType(VIDEO, None, output).is_ok()
+    }
+
+    fn alternative(&self, others: &[Format]) -> Option<Mode> {
+        // 识别时优先尝试 720p。普通 720p 摄像头可与 VGA 比较，排除低清模式。
+        others
+            .iter()
+            .filter(|f| {
+                f.fps >= 20
+                    && f.mode.signature != self.mode.signature
+                    && f.size >> 32 >= 640
+                    && f.size as u32 >= 480
+            })
+            .min_by_key(|f| (f.pixels == self.pixels, f.pixels.abs_diff(1280 * 720)))
+            .map(|f| f.mode)
+    }
+}
+
+unsafe fn select_format(
+    reader: &IMFSourceReader,
+    output: &IMFMediaType,
+    tuning: Option<&mut Tuning>,
+) -> Result<()> {
+    // 驱动更新可能重排原生格式，索引和格式指纹同时匹配才使用缓存。
+    let preferred = tuning.as_deref().and_then(Tuning::preferred);
+    if let Some(mode) = preferred {
+        let cached = reader
+            .GetNativeMediaType(VIDEO, mode.index)
+            .ok()
+            .and_then(|native| Format::read(native, mode.index));
+        if cached.is_some_and(|format| format.mode == mode && format.apply(reader, output)) {
+            return Ok(());
+        }
+    }
     let mut modes = Vec::new();
     for index in 0.. {
         let Ok(native) = reader.GetNativeMediaType(VIDEO, index) else {
             break;
         };
-        let Ok(size) = native.GetUINT64(&MF_MT_FRAME_SIZE) else {
-            continue;
-        };
-        let (width, height) = (size >> 32, u64::from(size as u32));
-        if width == 0 || height == 0 || width * height > 1920 * 1080 {
-            continue;
+        if let Some(format) = Format::read(native, index) {
+            modes.push(format);
         }
-        let rate = native.GetUINT64(&MF_MT_FRAME_RATE).unwrap_or(0);
-        let fps = (rate >> 32) / u64::from((rate as u32).max(1));
-        // 流畅模式优先，其次选最高分辨率。高于 1080p 的模式留给驱动默认回退。
-        modes.push(((fps >= 20, width * height, fps.min(30)), size, native));
     }
-    modes.sort_by_key(|mode| std::cmp::Reverse(mode.0));
-    for (_, size, native) in modes {
-        output.SetUINT64(&MF_MT_FRAME_SIZE, size)?;
-        if reader.SetCurrentMediaType(VIDEO, None, &native).is_ok()
-            && reader.SetCurrentMediaType(VIDEO, None, output).is_ok()
-        {
-            return Ok(());
+    modes.sort_by_key(|f| std::cmp::Reverse((f.fps >= 20, f.pixels, f.fps.min(30))));
+    for (i, format) in modes.iter().enumerate() {
+        if !format.apply(reader, output) {
+            continue;
         }
+        if let Some(tuning) = tuning {
+            let alternative = format
+                .alternative(&modes[i + 1..])
+                .filter(|mode| Some(*mode) != preferred);
+            tuning.reset(format.mode, alternative);
+        }
+        return Ok(());
+    }
+    if let Some(tuning) = tuning {
+        *tuning = Tuning::default();
     }
     let _ = output.DeleteItem(&MF_MT_FRAME_SIZE);
     reader

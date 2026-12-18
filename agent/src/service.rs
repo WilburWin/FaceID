@@ -164,6 +164,7 @@ impl State {
                     enrollment,
                 }
                 .save()?;
+                Profile::clear_camera_stats();
                 self.last_ticket = None;
                 Ok(Zeroizing::new(Vec::new()))
             }
